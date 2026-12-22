@@ -1,6 +1,17 @@
 package it.example.tessera
 
 import android.app.Activity
+import android.app.AlertDialog
+import android.text.InputFilter
+import android.text.InputType
+import android.widget.EditText
+import net.sf.scuba.smartcards.CardService
+import org.bouncycastle.jce.provider.BouncyCastleProvider
+import org.jmrtd.PACEKeySpec
+import org.jmrtd.PassportService
+import org.jmrtd.lds.CardAccessFile
+import org.jmrtd.lds.PACEInfo
+import java.security.Security
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -25,6 +36,9 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
     private lateinit var progress: ProgressBar
     private lateinit var btnCopy: Button
     private lateinit var btnNew: Button
+
+    // CAN della CIE: null = modalità tessera sanitaria. Mai salvato su disco.
+    @Volatile private var can: String? = null
 
     // Comandi APDU esattamente come testati con NFC Tools
     private val selDir = hex("00A40000021100")
@@ -56,6 +70,11 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
         btnNew = findViewById(R.id.btnNew)
         nfc = NfcAdapter.getDefaultAdapter(this)
         setCopyEnabled(false)
+
+        // Il provider crittografico di Android non basta per PACE
+        Security.removeProvider("BC")
+        Security.insertProviderAt(BouncyCastleProvider(), 1)
+        findViewById<Button>(R.id.btnCie).setOnClickListener { askCan() }
 
         btnCopy.setOnClickListener {
             val cf = tvCf.text.toString()
@@ -93,7 +112,7 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
                     this, this,
                     NfcAdapter.FLAG_READER_NFC_A or NfcAdapter.FLAG_READER_NFC_B or
                         NfcAdapter.FLAG_READER_SKIP_NDEF_CHECK,
-                    null
+                    Bundle().apply { putInt(NfcAdapter.EXTRA_READER_PRESENCE_CHECK_DELAY, 1500) }
                 )
             }
         }
@@ -104,7 +123,57 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
         nfc?.disableReaderMode(this)
     }
 
+    private fun askCan() {
+        reset()
+        val input = EditText(this).apply {
+            inputType = InputType.TYPE_CLASS_NUMBER
+            filters = arrayOf(InputFilter.LengthFilter(6))
+            textSize = 32f
+            gravity = android.view.Gravity.CENTER
+        }
+        val d = AlertDialog.Builder(this)
+            .setTitle("CAN: 6 cifre sul fronte della CIE")
+            .setView(input)
+            .setPositiveButton("OK", null)
+            .setNegativeButton("Annulla", null)
+            .show()
+        d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+            val v = input.text.toString()
+            if (v.length != 6) {
+                input.error = "Servono 6 cifre"
+            } else {
+                can = v
+                setMsg("Appoggia la CIE e tienila ferma", R.color.primary)
+                d.dismiss()
+            }
+        }
+    }
+
+    private fun readCie(iso: IsoDep, code: String): String? {
+        iso.timeout = 10000
+        val card = CardService.getInstance(iso)
+        card.open()
+        val service = PassportService(
+            card, PassportService.NORMAL_MAX_TRANCEIVE_LENGTH,
+            PassportService.DEFAULT_MAX_BLOCKSIZE, false, false
+        )
+        service.open()
+        val access = CardAccessFile(
+            service.getInputStream(PassportService.EF_CARD_ACCESS, PassportService.DEFAULT_MAX_BLOCKSIZE)
+        )
+        val info = access.securityInfos.filterIsInstance<PACEInfo>().first()
+        service.doPACE(
+            PACEKeySpec.createCANKey(code), info.objectIdentifier,
+            PACEInfo.toParameterSpec(info.parameterId), info.parameterId
+        )
+        service.sendSelectApplet(true)
+        // DG11 contiene il codice fiscale
+        val dg11 = service.getInputStream(PassportService.EF_DG11, PassportService.DEFAULT_MAX_BLOCKSIZE)
+        return findCf(dg11.readBytes())
+    }
+
     private fun reset() {
+        can = null
         tvCf.text = ""
         setCopyEnabled(false)
         progress.visibility = View.INVISIBLE
@@ -122,8 +191,19 @@ class MainActivity : Activity(), NfcAdapter.ReaderCallback {
         var cf: String? = null
         var err: String? = null
         val iso = IsoDep.get(tag)
+        val code = can
         if (iso == null) {
             err = "Tessera non compatibile (IsoDep assente)"
+        } else if (code != null) {
+            try {
+                cf = readCie(iso, code)
+                if (cf == null) err = "Codice fiscale non trovato sulla CIE"
+            } catch (e: Exception) {
+                err = "Lettura CIE fallita: controlla il CAN, premi LEGGI CIE e tieni ferma la carta"
+            } finally {
+                can = null
+                try { iso.close() } catch (_: Exception) {}
+            }
         } else {
             try {
                 iso.connect()
