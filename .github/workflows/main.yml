@@ -24,10 +24,11 @@ jobs:
           gradle-version: '8.9'
 
       - name: Compila APK debug
+        working-directory: TesseraSanitaria
         run: gradle assembleDebug --no-daemon
 
       - name: Salva APK
         uses: actions/upload-artifact@v6
         with:
           name: TesseraSanitaria-debug
-          path: app/build/outputs/apk/debug/app-debug.apk
+          path: TesseraSanitaria/app/build/outputs/apk/debug/app-debug.apk
