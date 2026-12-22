@@ -5,21 +5,21 @@ on:
     branches: [main]
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - name: Scarica il codice
-        uses: actions/checkout@v5
+      - uses: actions/checkout@v5
 
-      - name: Installa Java 17
-        uses: actions/setup-java@v5
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '17'
 
-      - name: Installa Gradle 8.9
-        uses: gradle/actions/setup-gradle@v5
+      - uses: gradle/actions/setup-gradle@v5
         with:
           gradle-version: '8.9'
 
@@ -27,8 +27,7 @@ jobs:
         working-directory: TesseraSanitaria
         run: gradle assembleDebug --no-daemon
 
-      - name: Salva APK
-        uses: actions/upload-artifact@v6
-        with:
-          name: TesseraSanitaria-debug
-          path: TesseraSanitaria/app/build/outputs/apk/debug/app-debug.apk
+      - name: Pubblica APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "v${{ github.run_number }}" TesseraSanitaria/app/build/outputs/apk/debug/app-debug.apk --title "Versione ${{ github.run_number }}" --notes "APK per il kiosk" --latest
