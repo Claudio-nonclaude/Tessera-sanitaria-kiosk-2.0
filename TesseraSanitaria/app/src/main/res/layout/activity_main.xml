@@ -48,6 +48,12 @@
             android:textSize="22sp" android:textStyle="bold" android:textColor="@color/text"
             android:textIsSelectable="true" android:text="" />
 
+        <Button android:id="@+id/btnCie"
+            android:layout_width="match_parent" android:layout_height="56dp"
+            android:layout_marginTop="24dp" android:text="LEGGI CIE (CARTA D\'IDENTITÀ)"
+            android:textColor="@color/primary" android:textStyle="bold"
+            android:background="@drawable/btn_secondary" />
+
         <Button android:id="@+id/btnCopy"
             android:layout_width="match_parent" android:layout_height="56dp"
             android:layout_marginTop="24dp" android:text="COPIA"
